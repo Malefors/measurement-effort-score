@@ -175,7 +175,7 @@
     Plotly.react("plot", base.concat(user), layout, config);
   }
   ["n", "period", "ptype", "method"].forEach(id => $(id).addEventListener("input", render));
-  $("foot").innerHTML = `Reference dataset ${D.version}, frozen ${D.frozen}, ${all.length} studies. Malefors, Sjölund &amp; Eriksson, <i>How much measurement is behind the number? A Measurement Effort Score for household food waste studies</i> (manuscript). Data and code: <a href="https://github.com/Malefors/evaluation-metric-food-waste-studies">github.com/Malefors/evaluation-metric-food-waste-studies</a>.`;
+  $("foot").innerHTML = `Reference dataset ${D.version}, frozen ${D.frozen}, ${all.length} studies.`;
   render();
   let lastNarrow = narrow();
   window.addEventListener("resize", () => { if (narrow() !== lastNarrow) { lastNarrow = narrow(); location.reload(); } });
