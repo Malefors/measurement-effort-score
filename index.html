@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Measurement Effort Score</title>
+<meta name="description" content="Place a household food waste study against the reference distribution of the Measurement Effort Score (MES).">
+<script src="plotly-2.35.2.min.js" charset="utf-8"></script>
+<script src="data.js"></script>
+<style>
+  :root { --fg: #000000; --line: #cfcfcf; --accent: #b5321f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #ffffff; color: var(--fg);
+         font: 17px/1.6 "Helvetica Neue", Helvetica, Arial, sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 48px 16px 64px; }
+  h1 { font-size: 1.9rem; font-weight: 700; margin: 0 0 8px; letter-spacing: -0.01em; }
+  .lead { margin: 0 0 40px; max-width: 62ch; }
+  .grid { display: grid; grid-template-columns: 280px 1fr; gap: 48px; align-items: start; }
+  .grid > * { min-width: 0; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; gap: 32px; } main { padding-top: 32px; } }
+  label { display: block; font-weight: 600; margin: 20px 0 6px; }
+  label:first-child { margin-top: 0; }
+  input, select { width: 100%; padding: 10px 12px; font: inherit; border: 1px solid var(--line);
+                  border-radius: 4px; background: #fff; color: var(--fg); }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+  .period { display: grid; grid-template-columns: 1fr 1.7fr; gap: 8px; }
+  .result { margin-top: 36px; padding-top: 20px; border-top: 2px solid var(--fg); }
+  .result .big { font-size: 2.4rem; font-weight: 700; line-height: 1.1; color: var(--accent); }
+  .result .big small { display: block; font-size: 1rem; font-weight: 400; color: var(--fg); margin-top: 2px; }
+  .result p { margin: 10px 0 0; }
+  #plot { width: 100%; min-height: 420px; }
+  .caption { margin: 8px 0 0; font-size: 0.9rem; }
+  details { margin-top: 56px; border-top: 1px solid var(--line); padding-top: 16px; max-width: 72ch; }
+  summary { cursor: pointer; font-weight: 600; font-size: 1.05rem; }
+  details p { margin: 14px 0 0; }
+  dl { margin: 14px 0 0; }
+  dt { font-weight: 600; margin-top: 12px; }
+  dd { margin: 2px 0 0; }
+  .foot { margin-top: 56px; font-size: 0.9rem; max-width: 72ch; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Measurement Effort Score</h1>
+  <p class="lead">How much measurement is behind a household food waste study? Enter households, period and method, and see where the study lands among 110 published studies.</p>
+
+  <div class="grid">
+    <form id="form" onsubmit="return false">
+      <label for="n">Households</label>
+      <input type="number" id="n" min="1" step="1" value="200">
+
+      <label for="period">Measurement period</label>
+      <div class="period">
+        <input type="number" id="period" min="0.01" step="any" value="1">
+        <select id="ptype">
+          <option value="weeks">weeks per household</option>
+          <option value="days">days in total, all households</option>
+        </select>
+      </div>
+
+      <label for="method">Method</label>
+      <select id="method">
+        <option value="survey">Survey or recall</option>
+        <option value="diary" selected>Diary</option>
+        <option value="direct">Direct measurement</option>
+      </select>
+
+      <div class="result" id="result"></div>
+    </form>
+
+    <div>
+      <div id="plot"></div>
+      <p class="caption">One circle per study. A dot inside the circle means the source does not state the measurement period and one week is used. Dashed line: median. Hover over a circle for the study.</p>
+    </div>
+  </div>
+
+  <details>
+    <summary>How the score works</summary>
+    <p>Effort is expressed as effective household-weeks, E = n × w × m, and reported as S = log<sub>10</sub>(E). The percentile is the share of reference studies with lower E.</p>
+    <dl>
+      <dt>n, households</dt>
+      <dd>The number of households that delivered quantification data.</dd>
+      <dt>w, period in weeks</dt>
+      <dd>The period the quantity data refer to. For diaries and direct measurement it is the measurement period per household; if a study reports total quantification days, w = days / (7 × n). For surveys it is the period respondents report for: a past week is 1, a typical day 0.14, five weekly reports 5. A general question without a stated period counts as one week.</dd>
+      <dt>m, method factor</dt>
+      <dd>Survey or recall 1. Diary 3: the household records or weighs its own waste, on paper, in an app, with photos or on a connected scale where the participant logs each discard. Direct measurement 10: waste compositional analysis, kerbside or doorstep collection, weighing by researchers or field staff, or equipment that registers waste without the household reporting.</dd>
+    </dl>
+    <p>The score combines measurement scale with the expected strength of the method. It does not assess representativeness, disposal routes covered or seasons sampled.</p>
+  </details>
+
+  <p class="foot" id="foot"></p>
+</main>
+
+<script>
+(function () {
+  const D = window.MES_DATA;
+  const M = D.method_factors;
+  const narrow = () => window.innerWidth < 640;
+  const CLASSES = [
+    { key: "survey", label: "Survey" },
+    { key: "diary",  label: "Diary" },
+    { key: "direct", label: "Direct<br>measurement" },
+  ];
+  const yOf = {}; CLASSES.forEach((c, i) => yOf[c.key] = CLASSES.length - 1 - i);
+  const studies = D.studies.map(s => ({ ...s, E: +s.E, S: +s.S, n: +s.households, w: +s.weeks }));
+  const all = studies.map(s => s.E).sort((a, b) => a - b);
+  const nDot = studies.filter(s => s.verified !== "yes").length;
+  const median = a => a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2;
+  const med = median(all);
+  const pct = (e, ref) => 100 * ref.filter(x => x < e).length / ref.length;
+  const fmt = x => Math.round(x).toLocaleString("en").replace(/,/g, " ");
+  const ord = p => { const r = Math.round(p); const s = ["th","st","nd","rd"][(r % 10 < 4 && Math.floor(r / 10) !== 1) ? r % 10 : 0]; return r + s; };
+  function jitter(i) { const x = Math.sin(i * 12.9898) * 43758.5453; return (x - Math.floor(x) - 0.5) * 0.5; }
+
+  const counts = {}; studies.forEach(s => counts[s.method] = (counts[s.method] || 0) + 1);
+  const tickText = CLASSES.map(c => `${c.label}<br>m = ${M[c.key]}, k = ${counts[c.key] || 0}`);
+  const INK = "#000000", RED = "#b5321f";
+
+  function studyTrace(filter, name, symbol) {
+    const pts = studies.filter(filter);
+    return {
+      type: "scatter", mode: "markers", name,
+      x: pts.map(s => s.S), y: pts.map(s => yOf[s.method] + jitter(+s.id)),
+      text: pts.map(s => `<b>${s.study}</b><br>${s.country} ${s.year}<br>${fmt(s.n)} households × ${s.w} weeks, ${s.method}<br>E = ${fmt(s.E)}, S = ${s.S.toFixed(2)}${s.verified === "yes" ? "" : "<br>measurement period not stated in source, one week used"}`),
+      hovertemplate: "%{text}<extra></extra>",
+      marker: { size: 9, symbol, color: INK, line: { color: INK, width: 1.4 } },
+    };
+  }
+  const base = [
+    studyTrace(s => s.verified === "yes", `Study (k = ${all.length})`, "circle-open"),
+    studyTrace(s => s.verified !== "yes", `Measurement period not stated in source, one week used (k = ${nDot})`, "circle-open-dot"),
+    { type: "scatter", mode: "markers", x: [2], y: [0], xaxis: "x2", marker: { opacity: 0 }, showlegend: false, hoverinfo: "skip" },
+  ];
+  const layout = {
+    margin: { l: narrow() ? 92 : 130, r: 12, t: 60, b: 100 }, height: narrow() ? 460 : 520,
+    paper_bgcolor: "#fff", plot_bgcolor: "#fff",
+    font: { family: "Helvetica Neue, Helvetica, Arial, sans-serif", size: 13, color: INK },
+    xaxis: { title: { text: "Measurement Effort Score, S = log<sub>10</sub>(E)" }, range: [1.35, 5.45],
+             dtick: 1, tick0: 2, showgrid: false, zeroline: false, ticks: "outside", linecolor: INK,
+             minor: { dtick: 0.1, ticks: "outside", ticklen: 3 } },
+    xaxis2: { overlaying: "x", side: "top", range: [1.35, 5.45], tickvals: [2, 3, 4, 5],
+              ticktext: ["100", "1 000", "10 000", "100 000"], showgrid: false, zeroline: false,
+              ticks: "outside", linecolor: INK, title: { text: "E, effective household-weeks", standoff: 6 } },
+    yaxis: { tickvals: CLASSES.map(c => yOf[c.key]), ticktext: tickText, range: [-0.6, CLASSES.length - 0.4],
+             showgrid: false, zeroline: false, fixedrange: true },
+    shapes: [{ type: "line", x0: Math.log10(med), x1: Math.log10(med), y0: -0.6, y1: CLASSES.length - 0.4,
+               line: { color: INK, width: 1, dash: "dash" } }],
+    annotations: [{ x: Math.log10(med), y: CLASSES.length - 0.45, xanchor: "left", yanchor: "top", xshift: 4,
+                    text: `median<br>E = ${fmt(med)}`, showarrow: false, font: { size: 12 }, bgcolor: "rgba(255,255,255,0.9)" }],
+    legend: { orientation: "h", y: -0.24, x: 0 },
+    hovermode: "closest", dragmode: false,
+  };
+  const config = { responsive: true, displayModeBar: false };
+
+  const $ = id => document.getElementById(id);
+  function render() {
+    const n = Math.max(1, Math.floor(+$("n").value || 0));
+    const method = $("method").value;
+    const p = +$("period").value || 0;
+    const w = $("ptype").value === "days" ? p / (7 * n) : p;
+    if (!(n > 0) || !(w > 0)) { $("result").innerHTML = "<p>Enter households and a measurement period.</p>"; Plotly.react("plot", base, layout, config); return; }
+    const E = n * w * M[method], S = Math.log10(E), pv = pct(E, all);
+    $("result").innerHTML = `
+      <div class="big">E = ${fmt(E)}<small>effective household-weeks</small></div>
+      <p>S = ${S.toFixed(2)}. ${ord(pv)} percentile: ${Math.round(pv)}% of the ${all.length} reference studies rest on less measurement.</p>`;
+    const y = yOf[method];
+    const user = [
+      { type: "scatter", mode: "lines", x: [S, S], y: [y - 0.42, y + 0.42], line: { color: RED, width: 2 }, showlegend: false, hoverinfo: "skip" },
+      { type: "scatter", mode: "markers+text", x: [S], y: [y], name: "Your study", showlegend: true,
+        text: [`${fmt(n)} × ${+w.toFixed(2)}`], textposition: "top center", textfont: { color: RED, size: 12 },
+        marker: { symbol: "diamond", size: 14, color: RED, line: { color: "#fff", width: 1.5 } },
+        hovertemplate: `<b>Your study</b><br>${fmt(n)} households × ${+w.toFixed(2)} weeks, ${method}<br>E = ${fmt(E)}, S = ${S.toFixed(2)}<br>${ord(pv)} percentile<extra></extra>` },
+    ];
+    Plotly.react("plot", base.concat(user), layout, config);
+  }
+  ["n", "period", "ptype", "method"].forEach(id => $(id).addEventListener("input", render));
+  $("foot").innerHTML = `Reference dataset ${D.version}, frozen ${D.frozen}, ${all.length} studies. Malefors, Sjölund &amp; Eriksson, <i>How much measurement is behind the number? A Measurement Effort Score for household food waste studies</i> (manuscript). Data and code: <a href="https://github.com/Malefors/evaluation-metric-food-waste-studies">github.com/Malefors/evaluation-metric-food-waste-studies</a>.`;
+  render();
+  let lastNarrow = narrow();
+  window.addEventListener("resize", () => { if (narrow() !== lastNarrow) { lastNarrow = narrow(); location.reload(); } });
+})();
+</script>
+</body>
+</html>
